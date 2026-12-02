@@ -3,9 +3,11 @@ import colorsys
 import math
 import re
 import xml.etree.ElementTree as ET
+from contextlib import ExitStack
 
 import nuke
 
+PICKER_HINT = "在 Viewer A 按 Ctrl+Shift 拖选，再点对应的记录按钮。"
 
 def pixel_box(bounds, source):
     fmt = source.format()
@@ -25,17 +27,29 @@ def pixel_box(bounds, source):
 def mean_rgba(source, box, frame, view):
     if not all("rgba." + c in source.channels() for c in ("red", "green", "blue")):
         raise ValueError("所选输入缺少 RGB 通道。请在 Viewer 的 A 输入显示彩色素材。")
-    with source.parent():
-        curve = nuke.nodes.CurveTool(inputs=[source], operation="Avg Intensities", channels="rgba")
-        try:
-            for i, value in enumerate(box):
-                curve["ROI"].setValue(value, i)
-            nuke.execute(curve, frame, frame, 1, [view])
-            if curve.hasError() or not curve["intensitydata"].isAnimated():
-                raise ValueError("Nuke 未能完成区域分析。请检查当前帧的输入图像。")
-            rgba = tuple(curve["intensitydata"].valueAt(frame, i, view) for i in range(4))
-        finally:
-            nuke.delete(curve)
+    left, bottom, right, top = box
+    width, height = right - left, top - bottom
+    # An odd-width box has equal weights centred on one pixel. Crop supplies
+    # zero padding for even dimensions; renormalize by the actual ROI area.
+    kw, kh = width | 1, height | 1
+    with source.parent(), ExitStack() as cleanup:
+        if len(nuke.views()) > 1:
+            source = nuke.nodes.OneView(inputs=[source], view=view)
+            cleanup.callback(nuke.delete, source)
+        crop = nuke.nodes.Crop(inputs=[source])
+        cleanup.callback(nuke.delete, crop)
+        crop["box"].setValue(box)
+        blur = nuke.nodes.Blur(inputs=[crop], filter="box", channels="rgba")
+        cleanup.callback(nuke.delete, blur)
+        blur["quality"].setValue(max(kw, kh))
+        blur["size"].setSingleValue(False)
+        blur["size"].setValue((kw * source.format().pixelAspect(), kh))
+        scale = kw * kh / (width * height)
+        rgba = tuple(blur.sample("rgba." + channel, left + kw/2, bottom + kh/2,
+                                 frame=frame) * scale
+                     for channel in ("red", "green", "blue", "alpha"))
+        if blur.treeHasError():
+            raise ValueError("Nuke 未能读取这个选区，请检查当前帧的输入图像。")
     if not all(math.isfinite(c) for c in rgba[:3]):
         raise ValueError("取样区域含有无效颜色值。请重新框选。")
     return rgba
@@ -113,6 +127,28 @@ def history_row(role, readout):
     return "<nobr>" + "&nbsp;".join(fields) + "</nobr>"
 
 
+def current_rows(previous="", role=None, replacement=None):
+    """Collapse v1 logs as well as current readouts, in stable panel order."""
+    rows = {}
+    for label, key in (("参考", "ref"), ("素材", "plate")):
+        prefix = "<nobr>" + label + "&nbsp;"
+        rows[key] = prefix + "—</nobr>"
+        for row in previous.split("<br>"):
+            if row.startswith(prefix):
+                rows[key] = row
+    if role is not None:
+        rows[role] = replacement
+    return "<br>".join((rows["ref"], rows["plate"]))
+
+
+def restore_readouts(node):
+    saved = node["saved_history"]
+    rows = current_rows(saved.value())
+    if saved.value() != rows:
+        saved.setValue(rows)
+    node["sample_history"].setValue(rows)
+
+
 def record(node, role, viewer):
     if viewer is None:
         raise ValueError("请先在 Viewer 显示画面并按 Ctrl+Shift 框选。")
@@ -150,7 +186,7 @@ def record(node, role, viewer):
     history = node["sample_history"]
     with nuke.Undo("记录参考色" if role == "ref" else "记录素材色"):
         node[role + "_rgb"].setValue(list(rgba[:3]))
-        rows = "<br>".join(filter(None, (history.value(), row)))
+        rows = current_rows(history.value(), role, row)
         if node.knob("saved_history"):
             node["saved_history"].setValue(rows)
         history.setValue(rows)
@@ -164,4 +200,6 @@ def capture(node, role):
     try:
         record(node, role, nuke.activeViewer())
     except (RuntimeError, ValueError) as error:
-        nuke.message(str(error))
+        node["picker_hint"].setValue(str(error))
+    else:
+        node["picker_hint"].setValue(PICKER_HINT)

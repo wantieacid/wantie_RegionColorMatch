@@ -1,8 +1,8 @@
 # wantie_RegionColorMatch · Nuke 区域匹色
 
-给门板对色时，我经常要把 Viewer 右下角的数值抄到 Sticky Note，再回来调 Grade。这个节点把取样和调色放在一起：**框一次参考色，再框一次门板，就能对齐两个选区的平均 RGB。** 每次取样追加一行 RGBA、色块和 HSVL，和镜头一起存进工程。
+给门板对色时，我经常要把 Viewer 右下角的数值抄到 Sticky Note，再回来调 Grade。这个节点把取样和调色放在一起：**框一次参考色，再框一次门板，就能对齐两个选区的平均 RGB。** 参考色和素材色各占一行，显示 RGBA、色块和 HSVL。重新记录时原位更新对应一行，当前两行随工程保存。
 
-**[下载 v1.0.0 安装包（ZIP）](https://github.com/wantieacid/wantie_RegionColorMatch/releases/download/v1.0.0/wantie_RegionColorMatch-v1.0.0.zip)** · [中文使用说明](使用说明.md) · [版本发布页](https://github.com/wantieacid/wantie_RegionColorMatch/releases/latest)
+**[下载 v1.0.1 安装包（ZIP）](https://github.com/wantieacid/wantie_RegionColorMatch/releases/download/v1.0.1/wantie_RegionColorMatch-v1.0.1.zip)** · [中文使用说明](使用说明.md) · [版本发布页](https://github.com/wantieacid/wantie_RegionColorMatch/releases/latest)
 
 实测环境为 **Windows · Nuke 16.0v5**。其他版本及平台尚未验证。
 

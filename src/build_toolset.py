@@ -31,8 +31,8 @@ def make_panel(group):
         saved = nuke.Boolean_Knob(role + "_saved")
         saved.setFlag(nuke.INVISIBLE | nuke.NO_ANIMATION)
         group.addKnob(saved)
-    history = nuke.Text_Knob("sample_history", "", "")
-    history.setTooltip("每次取样追加一行，依次为 R、G、B、A、色块、H、S、V、L。")
+    history = nuke.Text_Knob("sample_history", "", "<nobr>参考&nbsp;—</nobr><br><nobr>素材&nbsp;—</nobr>")
+    history.setTooltip("参考色、素材色各占一行。重新取样只更新对应一行。")
     group.addKnob(history)
     group.addKnob(nuke.Text_Knob("divider", ""))
     group.addKnob(nuke.Enumeration_Knob("region_mode", "作用范围",
@@ -121,7 +121,7 @@ def build():
             header.append(" addUserKnob {41 trim_%s +INVISIBLE T FineGrade.%s}" % (knob, knob))
     header.extend([
         " addUserKnob {1 saved_history +INVISIBLE}",
-        " onCreate {n = nuke.thisNode(); n['sample_history'].setValue(n['saved_history'].value())}",
+        " onCreate {n = nuke.thisNode(); scope = {}; exec(n['sampling_code'].command(), scope); scope['restore_readouts'](n)}",
     ])
     gizmo.write_text("Gizmo {\n inputs 2\n" + "\n".join(header) + "\n}\n" + children,
                      encoding="utf-8")

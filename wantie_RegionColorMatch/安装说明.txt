@@ -16,7 +16,7 @@ wantie_RegionColorMatch | Nuke 区域匹色
 1. 选中要调整的素材，从 wantie 集合创建节点，确认素材接到 Plate。
 2. 在 Viewer A 显示参考画面，按 Ctrl+Shift 框选颜色，点“记录参考色”。
 3. 把 Viewer A 切到节点输出，在素材上框选要匹配的区域，点“记录素材色并匹配”。
-   每次记录追加一行 RGBA、色块、H、S、V、L，并随工程保存。
+   参考色和素材色各占一行，重新记录会原位更新对应的 RGBA、色块、H、S、V、L。
 4. 默认调节取样框。给整个门板匹色时，把门板 Roto 接到 Mask，再将作用范围选为
    “Mask 输入 (alpha)”。可用混合强度比较效果，或打开微调 Grade 继续调整。
 
