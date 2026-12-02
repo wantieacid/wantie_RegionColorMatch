@@ -1,0 +1,84 @@
+set cut_paste_input [stack 0]
+version 16.0 v5
+push $cut_paste_input
+Group {
+ name wantie_RegionColorMatch
+ help "从 Viewer 的 A 输入保存区域均值。匹配取自 Plate 原始输入。两次采样可以使用不同的画面、位置和帧。"
+ tile_color 0x39746cff
+ selected true
+ addUserKnob {20 match_tab l 区域匹色}
+ addUserKnob {26 picker_hint l "" +STARTLINE T "在 Viewer A 按 Ctrl+Shift 拖选，再点对应的记录按钮。"}
+ addUserKnob {22 capture_ref l 记录参考色 T "node = nuke.thisNode()\nscope = \{\}\nexec(node\['sampling_code'].command(), scope)\nscope\['capture'](node, 'ref')" +STARTLINE}
+ addUserKnob {18 ref_rgb l "参考 RGB" +DISABLED +INVISIBLE}
+ ref_rgb {0 0 0}
+ addUserKnob {6 ref_saved -STARTLINE +INVISIBLE}
+ addUserKnob {22 capture_plate l 记录素材色并匹配 -STARTLINE T "node = nuke.thisNode()\nscope = \{\}\nexec(node\['sampling_code'].command(), scope)\nscope\['capture'](node, 'plate')"}
+ addUserKnob {18 plate_rgb l "素材 RGB" +DISABLED +INVISIBLE}
+ plate_rgb {0 0 0}
+ addUserKnob {6 plate_saved -STARTLINE +INVISIBLE}
+ addUserKnob {26 sample_history l "" t "每次取样追加一行，依次为 R、G、B、A、色块、H、S、V、L。" +STARTLINE}
+ addUserKnob {26 divider l "" +STARTLINE}
+ addUserKnob {4 region_mode l 作用范围 M {素材取样框 整幅画面 "Mask 输入 (alpha)"}}
+ addUserKnob {4 method l 匹配方式 M {"偏移 Offset" "增益 Gain"}}
+ addUserKnob {7 amount l 混合强度}
+ amount 1
+ addUserKnob {22 open_trim l "打开微调 Grade" -STARTLINE T nuke.thisNode().node('FineGrade').showControlPanel()}
+ addUserKnob {15 plate_box +INVISIBLE}
+ addUserKnob {22 sampling_code l "" -STARTLINE +INVISIBLE T "\"\"\"Embedded in the RegionColorMatch ToolSet. Runs only when recording a sample.\"\"\"\nimport colorsys\nimport math\nimport re\nimport xml.etree.ElementTree as ET\n\nimport nuke\n\n\ndef pixel_box(bounds, source):\n    fmt = source.format()\n    w, h, pa = fmt.width(), fmt.height(), fmt.pixelAspect()\n    x0, y0, x1, y1 = bounds\n    # Viewer picker coordinates are centred, in units of half the displayed width.\n    xs = sorted(round((x + 1) * w / 2) for x in (x0, x1))\n    ys = sorted(round((h + y * w * pa) / 2) for y in (y0, y1))\n    data = source.bbox()\n    box = (max(0, data.x(), xs\[0]), max(0, data.y(), ys\[0]),\n           min(w, data.x() + data.w(), xs\[1]), min(h, data.y() + data.h(), ys\[1]))\n    if box\[0] >= box\[2] or box\[1] >= box\[3]:\n        raise ValueError(\"框内没有可采样的像素。请在画面内按 Ctrl+Shift 拖一个矩形。\")\n    return tuple(map(int, box))\n\n\ndef mean_rgba(source, box, frame, view):\n    if not all(\"rgba.\" + c in source.channels() for c in (\"red\", \"green\", \"blue\")):\n        raise ValueError(\"所选输入缺少 RGB 通道。请在 Viewer 的 A 输入显示彩色素材。\")\n    with source.parent():\n        curve = nuke.nodes.CurveTool(inputs=\[source], operation=\"Avg Intensities\", channels=\"rgba\")\n        try:\n            for i, value in enumerate(box):\n                curve\[\"ROI\"].setValue(value, i)\n            nuke.execute(curve, frame, frame, 1, \[view])\n            if curve.hasError() or not curve\[\"intensitydata\"].isAnimated():\n                raise ValueError(\"Nuke 未能完成区域分析。请检查当前帧的输入图像。\")\n            rgba = tuple(curve\[\"intensitydata\"].valueAt(frame, i, view) for i in range(4))\n        finally:\n            nuke.delete(curve)\n    if not all(math.isfinite(c) for c in rgba\[:3]):\n        raise ValueError(\"取样区域含有无效颜色值。请重新框选。\")\n    return rgba\n\n\ndef swatch(rgb):\n    def srgb(value):\n        value = min(1, max(0, value))\n        encoded = 12.92 * value if value <= .0031308 else 1.055 * value**(1 / 2.4) - .055\n        return round(255 * encoded)\n    return \"#\{:02x\}\{:02x\}\{:02x\}\".format(*(srgb(c) for c in rgb))\n\n\ndef calculated_readout(rgba):\n    r, g, b, a = rgba\n    h, s, v = colorsys.rgb_to_hsv(*(max(0, c) for c in (r, g, b)))\n    luma = .2126*r + .7152*g + .0722*b\n    return (\[format(c, \".5f\") for c in rgba],\n            \[format(360*h, \".0f\"), format(s, \".2f\"), format(v, \".2f\"), format(luma, \".5f\")],\n            swatch((r, g, b)))\n\n\ndef status_readout(viewer_node):\n    \"\"\"Read the text and chip painted by Nuke 16's visible Viewer status bar.\"\"\"\n    if not nuke.GUI:\n        return None\n    from PySide6 import QtCore, QtGui, QtSvg, QtWidgets\n\n    panels = \[w for w in QtWidgets.QApplication.allWidgets()\n              if w.metaObject().className() == \"Viewer_Window\" and w.isVisible()\n              and w.windowTitle() in (viewer_node.name(), viewer_node.fullName())]\n    if len(panels) != 1:\n        return None\n    bars = \[w for w in panels\[0].findChildren(QtWidgets.QWidget)\n            if w.metaObject().className() == \"Foundry::UI::ImageStatsWidget\"\n            and w.isVisible() and w.height() > 0]\n    if len(bars) != 1:\n        return None\n    bar = bars\[0]\n    buffer = QtCore.QBuffer()\n    buffer.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)\n    generator = QtSvg.QSvgGenerator()\n    generator.setOutputDevice(buffer)\n    generator.setSize(bar.size())\n    generator.setViewBox(bar.rect())\n    bar.render(generator, QtCore.QPoint(), QtGui.QRegion(),\n               QtWidgets.QWidget.RenderFlag.DrawWindowBackground)\n    svg = ET.fromstring(bytes(buffer.data()))\n    words = \" \".join(\"\".join(el.itertext()).strip() for el in svg.findall(\".//\{*\}text\"))\n    number = r\"(\[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:\[eE]\[+-]?\\d+)?)\"\n    pattern = r\"\\s+\".join(\[number]*4) + r\"\\s+\" + r\"\\s*\".join(\n        key + r\"\\s*:\\s*\" + number for key in \"HSVL\")\n    match = re.search(pattern, words)\n    if not match:\n        return None\n    values = match.groups()\n    chip = swatch(\[float(c) for c in values\[:3]])\n    for group in svg.iter():\n        for rect in group.findall(\"\{*\}rect\"):\n            width = float(rect.get(\"width\", 0))\n            height = float(rect.get(\"height\", 0))\n            fill = rect.get(\"fill\", group.get(\"fill\", \"\"))\n            if 0 < height <= bar.height() and height <= width <= 4*height and re.fullmatch(r\"#\[\\da-fA-F]\{6\}\", fill):\n                chip = fill\n    return values\[:4], values\[4:], chip\n\n\ndef history_row(role, readout):\n    rgba, hsvl, chip = readout\n    fields = \[\"参考\" if role == \"ref\" else \"素材\"]\n    for color, value in zip((\"#ff5050\", \"#40db67\", \"#49a6ff\", \"#eeeeee\"), rgba):\n        fields.append('<font color=\"\{\}\">\{\}</font>'.format(color, value))\n    fields.append('<font color=\"\{\}\">██</font>'.format(chip))\n    fields.extend(key + \":\" + value for key, value in zip(\"HSVL\", hsvl))\n    return \"<nobr>\" + \"&nbsp;\".join(fields) + \"</nobr>\"\n\n\ndef record(node, role, viewer):\n    if viewer is None:\n        raise ValueError(\"请先在 Viewer 显示画面并按 Ctrl+Shift 框选。\")\n    if nuke.root().proxy():\n        raise ValueError(\"请关闭工程的 Proxy 模式，重新框选后按记录。\")\n    v = viewer.node()\n    slot = viewer.activeInput()\n    shown = v.input(slot) if slot is not None and slot >= 0 else None\n    if shown is None:\n        raise ValueError(\"请把要取样的画面接到 Viewer 的 A 输入。\")\n    picker = v\[\"colour_sample_bbox\"]\n    if not picker.notDefault() and not v\[\"samplepoints\"].value():\n        raise ValueError(\"尚未检测到取色框。请在 Viewer 按 Ctrl+Shift 拖选后再记录。\")\n    source = shown\n    if role == \"plate\":\n        source = node.input(0)\n        if source is None or shown not in (source, node):\n            raise ValueError(\"请把素材接到 Plate，并在 Viewer A 显示该素材或本节点的输出，再框选门板。\")\n    frame, view = nuke.frame(), viewer.view()\n    box = pixel_box(picker.value(), source)\n    try:\n        readout = status_readout(v)\n    except (ImportError, RuntimeError, AttributeError, TypeError, ValueError, ET.ParseError):\n        readout = None\n    # Keep temporary analysis nodes out of the artist's undo history.\n    nuke.Undo.disable()\n    try:\n        rgba = mean_rgba(source, box, frame, view)\n        if readout is None:\n            shown_rgba = rgba if shown == source else mean_rgba(shown, box, frame, view)\n            readout = calculated_readout(shown_rgba)\n    finally:\n        nuke.Undo.enable()\n    row = history_row(role, readout)\n    history = node\[\"sample_history\"]\n    with nuke.Undo(\"记录参考色\" if role == \"ref\" else \"记录素材色\"):\n        node\[role + \"_rgb\"].setValue(list(rgba\[:3]))\n        rows = \"<br>\".join(filter(None, (history.value(), row)))\n        if node.knob(\"saved_history\"):\n            node\[\"saved_history\"].setValue(rows)\n        history.setValue(rows)\n        if role == \"plate\":\n            for i, value in enumerate(box):\n                node\[\"plate_box\"].setValue(value, i)\n        node\[role + \"_saved\"].setValue(True)\n\n\ndef capture(node, role):\n    try:\n        record(node, role, nuke.activeViewer())\n    except (RuntimeError, ValueError) as error:\n        nuke.message(str(error))\n"}
+}
+ Input {
+  inputs 0
+  name Mask
+  xpos 390
+  number 1
+ }
+ Input {
+  inputs 0
+  name Plate
+  xpos 0
+ }
+set N6cb6e000 [stack 0]
+ Expression {
+  expr3 "parent.region_mode == 1 || (x >= parent.plate_box.x && x < parent.plate_box.r && y >= parent.plate_box.y && y < parent.plate_box.t)"
+  name SampleArea
+  xpos 210
+  ypos 75
+ }
+ Switch {
+  inputs 2
+  which {{"parent.region_mode == 2"}}
+  name ChooseMatte
+  xpos 210
+  ypos 135
+ }
+push $N6cb6e000
+ Grade {
+  multiply {{"(parent.method == 1 && abs(parent.plate_rgb.r) > 1e-6 && parent.plate_rgb.r*parent.ref_rgb.r >= 0) ? parent.ref_rgb.r/parent.plate_rgb.r : 1"} {"(parent.method == 1 && abs(parent.plate_rgb.g) > 1e-6 && parent.plate_rgb.g*parent.ref_rgb.g >= 0) ? parent.ref_rgb.g/parent.plate_rgb.g : 1"} {"(parent.method == 1 && abs(parent.plate_rgb.b) > 1e-6 && parent.plate_rgb.b*parent.ref_rgb.b >= 0) ? parent.ref_rgb.b/parent.plate_rgb.b : 1"} 1}
+  add {{"(parent.method == 1 && abs(parent.plate_rgb.r) > 1e-6 && parent.plate_rgb.r*parent.ref_rgb.r >= 0) ? 0 : parent.ref_rgb.r-parent.plate_rgb.r"} {"(parent.method == 1 && abs(parent.plate_rgb.g) > 1e-6 && parent.plate_rgb.g*parent.ref_rgb.g >= 0) ? 0 : parent.ref_rgb.g-parent.plate_rgb.g"} {"(parent.method == 1 && abs(parent.plate_rgb.b) > 1e-6 && parent.plate_rgb.b*parent.ref_rgb.b >= 0) ? 0 : parent.ref_rgb.b-parent.plate_rgb.b"} 0}
+  black_clamp false
+  name AutoGrade
+  xpos 0
+  ypos 75
+  disable {{"!parent.ref_saved || !parent.plate_saved"}}
+ }
+ Grade {
+  black_clamp false
+  name FineGrade
+  xpos 0
+  ypos 135
+ }
+push $N6cb6e000
+ Keymix {
+  inputs 3
+  channels rgb
+  mix {{parent.amount}}
+  name ApplyMatch
+  xpos 0
+  ypos 210
+ }
+ Output {
+  name Output1
+  xpos 0
+  ypos 275
+ }
+end_group

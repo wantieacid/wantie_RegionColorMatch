@@ -1,0 +1,32 @@
+wantie_RegionColorMatch | Nuke 区域匹色
+
+安装
+1. 解压整个 ZIP。在 Windows 文件资源管理器地址栏输入 %USERPROFILE%\.nuke 并回车。
+   macOS 或 Linux 的用户配置目录通常为 ~/.nuke。若目录不存在，可以手动创建。
+2. 把解压得到的 ToolSets 文件夹复制到 .nuke 中，与已有 ToolSets 文件夹合并。
+   把同级的 wantie_RegionColorMatch.gizmo 也复制到 .nuke 中。完成后应有这两个文件：
+
+   .nuke/ToolSets/wantie/wantie_RegionColorMatch.nk
+   .nuke/wantie_RegionColorMatch.gizmo
+
+3. 重新启动 Nuke。在节点菜单打开 ToolSets → wantie → wantie_RegionColorMatch，
+   或在节点图按 Tab 搜索 wantie_RegionColorMatch。
+
+使用
+1. 选中要调整的素材，从 wantie 集合创建节点，确认素材接到 Plate。
+2. 在 Viewer A 显示参考画面，按 Ctrl+Shift 框选颜色，点“记录参考色”。
+3. 把 Viewer A 切到节点输出，在素材上框选要匹配的区域，点“记录素材色并匹配”。
+   每次记录追加一行 RGBA、色块、H、S、V、L，并随工程保存。
+4. 默认调节取样框。给整个门板匹色时，把门板 Roto 接到 Mask，再将作用范围选为
+   “Mask 输入 (alpha)”。可用混合强度比较效果，或打开微调 Grade 继续调整。
+
+工程传递
+从 ToolSets → wantie 创建的是可随工程传递的 Group，包含完整节点和取样按钮。
+另附同名 .gizmo 供使用外部 Gizmo 的流程加载。直接使用该类的工程，在其他工作站
+或渲染机上也要安装同名 .gizmo。
+
+验证环境：Windows，Nuke 16.0v5。
+
+作者：wantie（完铁）。使用、修改和商用遵循 MIT 许可证。分发插件或其重要部分时，
+请保留版权声明和随包的 LICENSE。源码、更新和自愿赞助见项目主页：
+https://github.com/wantieacid/wantie_RegionColorMatch
